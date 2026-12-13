@@ -1,7 +1,7 @@
 import { UrlValidationConfig } from "../../types";
 
 export const EBIRR_CONFIG: UrlValidationConfig = {
-  domains: ["my.ebirr.com"],
+  domains: ["my.ebirr.com", "transactioninfo.ebirr.com"],
 
   validate(parsed) {
     const hasReceiptPath = parsed.pathname

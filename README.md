@@ -27,7 +27,7 @@ Zero framework dependencies — works in any Node.js project.
 
 ## Features
 
-- 🏦 **5 Ethiopian banks** — CBE, Telebirr, Bank of Abyssinia, E-Birr, Awash Bank
+- 🏦 **7 Ethiopian banks** — CBE, Telebirr, Bank of Abyssinia, E-Birr, Awash Bank, Dashen Bank, Zemen Bank
 - 🔗 **5 verification methods** — LINK, SMS, TRANSACTION_REF, OCR, SCREENSHOT
 - 🛡️ **Automatic URL validation** — domain allowlist + structural checks before any network call
 - 🌍 **Proxy support** — per-country routing via a simple interface
@@ -44,6 +44,8 @@ Zero framework dependencies — works in any Node.js project.
 npm install @localpay/verification-engine
 ```
 
+Current release: `0.1.8`.
+
 > **Optional:** Install `puppeteer` only if you verify **Telebirr** or **Bank of Abyssinia**
 > receipts — those banks serve JavaScript-rendered pages requiring a headless browser.
 
@@ -51,7 +53,7 @@ npm install @localpay/verification-engine
 npm install puppeteer
 ```
 
-Requires **Node.js ≥ 20**.
+Requires **Node.js ≥ 20.19.0**.
 
 ---
 
@@ -70,12 +72,12 @@ const result = await engine.verify({
 });
 
 if (result.status === "SUCCESS") {
-  console.log(result.receipt.bank);                      // "CBE"
-  console.log(result.receipt.transactionNumber); // "FT26093JCD32..."
-  console.log(result.receipt.amount);            // "500"
-  console.log(result.receipt.receiverAccount);   // account number
-  console.log(result.receipt.receiverName);      // account holder name
-  console.log(result.receipt.date);              // raw date string
+  console.log(result.receipt.bank);                     // "CBE"
+  console.log(result.receipt.receipt.transactionNumber); // "FT26093JCD32..."
+  console.log(result.receipt.receipt.amount);            // "500"
+  console.log(result.receipt.receipt.receiverAccount);   // account number
+  console.log(result.receipt.receipt.receiverName);      // account holder name
+  console.log(result.receipt.receipt.date);              // raw date string
 }
 
 if (result.status === "FAIL") {
@@ -87,13 +89,17 @@ if (result.status === "FAIL") {
 
 ## Supported Banks
 
-| Bank | `parserKey` | Methods |
-|------|------------|---------|
-| Commercial Bank of Ethiopia | `CBE` | LINK · SMS · TRANSACTION_REF · OCR · SCREENSHOT |
-| Telebirr | `TELEBIRR` | LINK · SMS · TRANSACTION_REF · OCR · SCREENSHOT |
-| Bank of Abyssinia | `ABYSSINIA` | LINK · SMS · TRANSACTION_REF · OCR · SCREENSHOT |
-| E-Birr | `EBIRR` | LINK · SMS · TRANSACTION_REF · OCR · SCREENSHOT |
-| Awash Bank | `AWASH` | LINK · SMS · TRANSACTION_REF · OCR · SCREENSHOT |
+| Bank | `parserKey` | Methods | Notes |
+|------|------------|---------|-------|
+| Commercial Bank of Ethiopia | `CBE` | LINK · SMS · TRANSACTION_REF · OCR · SCREENSHOT | Supports old PDF, legacy JSON, and v2 JSON/SSR formats |
+| Telebirr | `TELEBIRR` | LINK · SMS · TRANSACTION_REF · OCR · SCREENSHOT | Requires `puppeteer` |
+| Bank of Abyssinia | `ABYSSINIA` | LINK · SMS · TRANSACTION_REF · OCR · SCREENSHOT | Requires `puppeteer` |
+| E-Birr | `EBIRR` | LINK · SMS · TRANSACTION_REF · OCR · SCREENSHOT | Plain HTTP + HTML |
+| Awash Bank | `AWASH` | LINK · SMS · TRANSACTION_REF · OCR · SCREENSHOT | Plain HTTP + HTML |
+| Dashen Bank | `DASHEN` | LINK · SMS · TRANSACTION_REF · OCR · SCREENSHOT | Plain HTTP + PDF |
+| Zemen Bank | `ZEMEN` | LINK · SMS · TRANSACTION_REF · OCR · SCREENSHOT | Plain HTTP + PDF |
+
+> **Note:** `KENYA_PARSER_REGISTRY` is currently an empty stub (`{}`) — no Kenyan providers are implemented yet.
 
 ---
 
@@ -202,22 +208,20 @@ Three checks run automatically for every built-in bank:
 
 | Bank | Allowed domains |
 |------|----------------|
-| `CBE` | `apps.cbe.com.et`, `mbreciept.cbe.com.et` |
+| `CBE` | `apps.cbe.com.et` (port `100`), `mbreciept.cbe.com.et` |
 | `TELEBIRR` | `transactioninfo.ethiotelecom.et` |
-| `EBIRR` | `my.ebirr.com` |
-| `ABYSSINIA` | `cs.bankofabyssinia.com` |
-| `AWASH` | `awashpay.awashbank.com` |
+| `EBIRR` | `my.ebirr.com`, `transactioninfo.ebirr.com` |
+| `ABYSSINIA` (`BOA`) | `cs.bankofabyssinia.com` |
+| `AWASH` | `awashpay.awashbank.com` (port `8225`) |
+| `DASHEN` | `receipt.dashensuperapp.com` |
+| `ZEMEN` | `share.zemenbank.com` |
 
-No config needed for built-in banks. For custom banks, pass `urlValidators`:
+No config needed for any built-in bank. For custom banks (or overriding built-in validators), pass `urlValidators` (note that `URL_VALIDATION_REGISTRY` and `UrlValidationConfig` are internal and not re-exported from the package root):
 
 ```ts
-import {
-  VerificationEngine,
-  URL_VALIDATION_REGISTRY,
-  UrlValidationConfig,
-} from "@localpay/verification-engine";
+import { VerificationEngine } from "@localpay/verification-engine";
 
-const MY_BANK_CONFIG: UrlValidationConfig = {
+const MY_BANK_CONFIG = {
   domains: ["receipts.my-bank.et"],
   validate(parsed: URL) {
     if (!parsed.searchParams.get("ref")) {
@@ -228,7 +232,6 @@ const MY_BANK_CONFIG: UrlValidationConfig = {
 
 const engine = new VerificationEngine({
   urlValidators: {
-    ...URL_VALIDATION_REGISTRY, // keep all built-in validators
     MY_BANK: MY_BANK_CONFIG,
   },
 });
@@ -316,6 +319,12 @@ export class MyBankParser implements ParserAndExtractor {
 
 const engine = new VerificationEngine({
   parsers: { ...PARSER_REGISTRY, MY_BANK: new MyBankParser() },
+  urlValidators: {
+    MY_BANK: {
+      domains: ["my-bank.et"],
+      validate: () => {},
+    },
+  },
 });
 ```
 
@@ -323,7 +332,7 @@ Check registered banks:
 
 ```ts
 engine.getSupportedBanks();
-// → ["CBE", "TELEBIRR", "ABYSSINIA", "EBIRR", "MY_BANK"]
+// → ["CBE", "TELEBIRR", "ABYSSINIA", "EBIRR", "AWASH", "DASHEN", "ZEMEN", "MY_BANK"]
 ```
 
 ---
@@ -375,7 +384,7 @@ export class VerificationService {
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `bank` | `string` | ✅ | Parser key — `CBE`, `TELEBIRR`, `ABYSSINIA`, `EBIRR` |
+| `bank` | `string` | ✅ | Parser key — `CBE`, `TELEBIRR`, `ABYSSINIA`, `EBIRR`, `AWASH`, `DASHEN`, `ZEMEN` |
 | `amount` | `number` | ✅ | Expected transfer amount |
 | `verMethod` | `VerificationMethod` | ✅ | `LINK \| SMS \| TRANSACTION_REF \| OCR \| SCREENSHOT` |
 | `rawProof` | `string \| Buffer` | ✅ | URL, SMS text, ref number, file path, or Buffer |

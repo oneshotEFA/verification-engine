@@ -258,15 +258,46 @@ describe("Agensi Skill CLI (verify-receipt.mjs) — argument parsing & options",
     assert.match(badCountry.error, /Invalid --country/);
   });
 
-  it("validates ISO 3166-1 alpha-2 country codes (accepts ET/KE/US, rejects ZZ/XX/EU/UN/empty)", async () => {
+  it("validates ISO 3166-1 alpha-2 country codes (accepts ET/KE/US/GB, rejects AC/UK/XK/AN/SU/FX/ZZ/XX/EU/UN/empty)", async () => {
     const { isValidIsoCountryCode, buildPayload, parseArgs } =
       await loadSkillModule();
 
-    for (const valid of ["ET", "et", "KE", "US", "GB"]) {
+    for (const valid of ["ET", "et", "ke", "KE", "US", "GB"]) {
       assert.equal(isValidIsoCountryCode(valid), true, `Expected ${valid} valid`);
     }
 
-    for (const invalid of ["ZZ", "zz", "XX", "EU", "UN", "ETH", "12", ""]) {
+    const normalizedCheck = buildPayload(
+      parseArgs([
+        "--bank",
+        "CBE",
+        "--amount",
+        "500",
+        "--country",
+        "et",
+        "--method",
+        "LINK",
+        "--proof",
+        "https://apps.cbe.com.et:100/?id=123",
+      ]),
+    );
+    assert.equal(normalizedCheck.payload.countryCode, "ET");
+
+    for (const invalid of [
+      "AC",
+      "UK",
+      "XK",
+      "AN",
+      "SU",
+      "FX",
+      "ZZ",
+      "zz",
+      "XX",
+      "EU",
+      "UN",
+      "ETH",
+      "12",
+      "",
+    ]) {
       assert.equal(
         isValidIsoCountryCode(invalid),
         false,
@@ -580,6 +611,36 @@ describe("Agensi Skill CLI (verify-receipt.mjs) — runtime engine loading", () 
         }),
       /Incompatible @localpay\/verification-engine version 0\.1\.7/,
     );
+  });
+
+  it("reports internal dependency MODULE_NOT_FOUND directly when npm package resolves instead of falling back", async () => {
+    const { loadEngine } = await loadSkillModule();
+    let localFallbackLoaded = false;
+    assert.throws(
+      () =>
+        loadEngine({
+          resolve: () =>
+            "/app/node_modules/@localpay/verification-engine/dist/index.js",
+          exists: (p) =>
+            p ===
+              "/app/node_modules/@localpay/verification-engine/package.json" ||
+            p.endsWith("dist/index.js"),
+          readJson: () => ({
+            name: "@localpay/verification-engine",
+            version: "0.1.8",
+          }),
+          load: (id) => {
+            if (id.endsWith("dist/index.js")) {
+              localFallbackLoaded = true;
+            }
+            const err = new Error("Cannot find module 'pdf-parse'");
+            err.code = "MODULE_NOT_FOUND";
+            throw err;
+          },
+        }),
+      /Cannot find module 'pdf-parse'/,
+    );
+    assert.equal(localFallbackLoaded, false);
   });
 
   it("throws clear error when neither npm package nor local build is available", async () => {
